@@ -44,7 +44,7 @@ button,input,select{font:inherit;color:inherit}
 </style>
 <header class="band top"><div class="wrap">
 <h1>Heart rate check</h1>
-<p class="mute">Resting, maximum and recovery heart rate with exercise zones, each graded against published cutoffs. Opens with an example: age 62, a stair-climbing HIIT session. The resting rate of 70 is a placeholder; put in your own.</p>
+<p class="mute">Resting, maximum and recovery heart rate with exercise zones, each graded against published cutoffs. Opens with an example: a 50-year-old after a hard workout. Replace it with your own numbers.</p>
 </div></header>
 <div class="bar" id="bar" aria-hidden="true"></div>
 
@@ -328,7 +328,8 @@ const F={
 };
 const KEYS=Object.keys(F);
 const fits=(k,sx)=>!F[k].sex||F[k].sex===sx;
-const DEF={age:62,sex:'m',preg:false,rest:70,peak:136,effort:'vig',method:'stop',hr1:null,hr2:85,hr3:null,hr4:null,hr5:null,meds:'none',rhythm:'reg',device:'watch',s1:false,s2:false,s3:false,s4:false,s5:false,formula:'auto',zm:'karv'};
+const OLD={age:62,rest:70,peak:136,hr2:85};
+const DEF={age:50,sex:'m',preg:false,rest:66,peak:150,effort:'vig',method:'walk',hr1:128,hr2:112,hr3:null,hr4:null,hr5:null,meds:'none',rhythm:'reg',device:'strap',s1:false,s2:false,s3:false,s4:false,s5:false,formula:'auto',zm:'karv'};
 const NUMS=['age','rest','peak','hr1','hr2','hr3','hr4','hr5'],CHKS=['preg','s1','s2','s3','s4','s5'],RADS=['sex','effort','method','meds','rhythm','device','formula','zm'];
 const ZN=[{n:'Very light',k:'below 30%',p:'below 57%',rpe:'below 9',talk:'Can sing'},{n:'Light',k:'30–39%',p:'57–63%',rpe:'9–11',talk:'Easy talking'},{n:'Moderate',k:'40–59%',p:'64–76%',rpe:'12–13',talk:'Can talk, not sing'},{n:'Vigorous',k:'60–89%',p:'77–95%',rpe:'14–17',talk:'Only a few words'},{n:'Near-maximal',k:'90% and up',p:'96% and up',rpe:'18 and up',talk:'Cannot talk'}];
 const ZK=[0,.30,.40,.60,.90,1],ZP=[0,.57,.64,.77,.96,1];
@@ -558,9 +559,9 @@ function draw(){
 }
 const ro=new ResizeObserver(draw);ro.observe(fig);
 
-const KEY='hr-check-v1';
+const KEY='hr-check-v2';
 function save(s){try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}}
-function load(){try{const t=localStorage.getItem(KEY);return t?{...DEF,...JSON.parse(t)}:null}catch(e){return null}}
+function load(){try{let t=localStorage.getItem(KEY);if(!t){const o=localStorage.getItem('hr-check-v1');if(o){const j=JSON.parse(o);if(!Object.keys(OLD).every(k=>j[k]===OLD[k]))t=o}}return t?{...DEF,...JSON.parse(t)}:null}catch(e){return null}}
 function update(){const s=read();CUR=compute(s);render(CUR);save(s)}
 document.addEventListener('input',e=>{if(e.target.closest('#f')||e.target.form===fm)update()});
 document.addEventListener('change',e=>{if(e.target.form===fm||e.target.closest('#f'))update()});
