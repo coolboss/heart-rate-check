@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heart Rate Check</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Literata:opsz,wght@7..72,600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a clinical tool, calm and exact
+   IDEA the printed strip of a cardiac stress test: rest, peak, then the recovery minutes
+   PICTURE the live heart rate curve over the ACSM zone bands, predicted max and warning ticks
+   COLOUR white or night ink ground, carmine for the heart and warnings, prussian for structure, zone tints
+   TYPE Literata 600 display + Inter text
+   LAYOUT laptop: inputs left, sticky result right; phone: title, chart, summary, inputs, details */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e9ebf1);--mute:light-dark(#566070,#9ba2b3);--line:light-dark(#e4e6eb,#262b36);--edge:light-dark(#c3c8d2,#3a4150);--panel:light-dark(#f4f5f8,#171b24);--red:light-dark(#c1121f,#ff5f6a);--blue:light-dark(#0b4f8a,#79b8ff);--good:light-dark(#17784a,#4fd38c);--watch:light-dark(#9a5a00,#ffb547);--z0:color-mix(in srgb,var(--blue) 6%,var(--bg));--z1:color-mix(in srgb,var(--blue) 15%,var(--bg));--z2:color-mix(in srgb,#d99a00 20%,var(--bg));--z3:color-mix(in srgb,var(--red) 18%,var(--bg));--z4:color-mix(in srgb,var(--red) 32%,var(--bg))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:Literata,Georgia,serif;font-weight:600;letter-spacing:-.02em;line-height:1.08;margin:0;text-wrap:balance}
+h2{font-size:clamp(26px,3vw,34px);margin-bottom:10px}
+p{margin:0 0 10px}
+.band{padding-block:clamp(22px,3.4vw,48px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin-inline:auto}
+.mute{color:var(--mute)}.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+details>summary{cursor:pointer;list-style:none}details>summary::-webkit-details-marker{display:none}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.s-good{--c:var(--good)}.s-avg{--c:var(--blue)}.s-watch{--c:var(--watch)}.s-warn,.s-urgent{--c:var(--red)}.s-na,.s-info{--c:var(--mute)}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;line-height:1.2;padding:4px 10px;border-radius:99px;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);white-space:nowrap}
+.chip.s-urgent{background:var(--red);color:#fff}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{padding-bottom:6px;border-top:6px solid var(--red)}
+.top h1{font-size:clamp(34px,4.4vw,48px)}
+.top p{max-width:62ch;margin-top:8px}
+.bar{display:none}
+@media(max-width:899px){.bar{display:flex;position:sticky;top:0;z-index:5;gap:10px;align-items:center;flex-wrap:wrap;padding:8px max(5vw,16px);background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);font-size:14px}}
+</style>
+<header class="band top"><div class="wrap">
+<h1>Heart rate check</h1>
+<p class="mute">Resting, maximum and recovery heart rate with exercise zones, each graded against published cutoffs. Opens with an example: age 62, a stair-climbing HIIT session. The resting rate of 70 is a placeholder; put in your own.</p>
+</div></header>
+<div class="bar" id="bar" aria-hidden="true"></div>
+
+<style>
+.grid{display:grid;gap:clamp(20px,3vw,40px);grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.grid{grid-template-columns:minmax(0,370px) minmax(0,1fr);align-items:start}.res{position:sticky;top:16px;grid-column:2;grid-row:1}.inp{grid-column:1;grid-row:1}}
+.verdict{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:12px}
+.vt{font-size:clamp(20px,2.2vw,26px);flex:1 1 260px}
+.fig{position:relative;min-height:340px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font:13px Inter,system-ui,sans-serif;fill:var(--mute);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.cap{font-size:14px;margin-top:8px}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:2px;margin-top:14px;border-top:1px solid var(--line)}
+.sum>div{padding:12px 10px 4px 0}
+.sum b{display:block;font-size:14px;font-weight:500;color:var(--mute)}
+.sum .big{font-size:clamp(28px,3vw,36px);display:block;margin:4px 0 2px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sum small{display:block;font-size:13px;color:var(--mute);margin-bottom:6px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--edge);background:var(--bg);cursor:pointer;font-weight:500}
+.btn:hover{background:var(--panel)}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+</style>
+<main class="band" style="padding-top:18px"><div class="wrap grid">
+<section class="res" aria-live="polite">
+ <div class="verdict"><span id="vchip" class="chip s-na">Enter numbers</span><p class="big vt" id="vtext">Add your age and heart rates.</p></div>
+ <div class="fig" id="fig"><svg id="chart" role="img" aria-label="Heart rate at rest, at peak and in each recovery minute, over exercise zone bands"></svg></div>
+ <p class="cap mute">Coloured bands are your exercise zones. The dashed red line is predicted max heart rate, shaded for its usual error. The short red ticks at 1 and 2 minutes are the warning line: a healthy recovery dips below them. Labels show the fall from peak.</p>
+ <div class="sum" id="sum"></div>
+ <div class="acts"><button class="btn" type="button" id="copy">Copy summary</button><span class="mute" id="copied" style="align-self:center;font-size:14px"></span></div>
+</section>
+
+<style>
+.inp{display:grid;gap:14px}
+fieldset{border:1px solid var(--line);border-radius:12px;padding:12px 14px 14px;margin:0;background:var(--panel)}
+legend{font-weight:600;padding:0 6px;margin-left:-6px}
+.row{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:6px}
+.fld{display:grid;gap:4px;margin-top:8px}
+.fld>span,.lab{font-size:14px;font-weight:500}
+.iu{position:relative;display:block}
+.iu input{width:100%;height:44px;font-size:16px;border:1px solid var(--edge);border-radius:9px;padding:0 40px 0 12px;background:var(--bg);font-variant-numeric:tabular-nums}
+.iu i{position:absolute;right:10px;top:50%;transform:translateY(-50%);font-style:normal;font-size:13px;color:var(--mute);pointer-events:none}
+.iu input[aria-invalid=true]{border-color:var(--red);box-shadow:0 0 0 1px var(--red)}
+.err{font-size:13px;color:var(--red);min-height:0}
+.err:empty{display:none}
+.seg{display:flex;flex-wrap:wrap;gap:3px;padding:3px;border:1px solid var(--edge);border-radius:11px;background:var(--bg)}
+.seg input{position:absolute;opacity:0;width:1px;height:1px}
+.seg label{flex:1 1 auto;min-height:40px;display:grid;place-items:center;padding:4px 10px;border-radius:8px;cursor:pointer;font-size:15px;text-align:center;line-height:1.2}
+.seg input:checked+label{background:var(--ink);color:var(--bg)}
+.seg input:focus-visible+label{outline:2px solid var(--blue);outline-offset:1px}
+.hint{font-size:13px;color:var(--mute);margin-top:4px}
+.rec{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:8px}
+.rec .fld{margin:0}
+.rec .iu input{padding:0 6px;text-align:center}
+.rec .due input{border-color:var(--red);box-shadow:0 0 0 2px color-mix(in srgb,var(--red) 35%,transparent)}
+.timer{display:flex;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap}
+.clock{font:600 22px Literata,Georgia,serif;font-variant-numeric:tabular-nums}
+.chk{display:flex;gap:10px;align-items:center;min-height:40px;font-size:15px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--red);flex:none}
+</style>
+<form class="inp" id="f" autocomplete="off" novalidate>
+ <fieldset><legend>You</legend>
+  <div class="row">
+   <div class="fld"><label for="age">Age</label><span class="iu"><input id="age" type="number" inputmode="numeric" min="18" max="100" step="1"><i>yrs</i></span><small class="err" id="e-age"></small></div>
+   <div class="fld"><span class="lab">Sex</span><div class="seg"><input type="radio" name="sex" id="sex-m" value="m"><label for="sex-m">Male</label><input type="radio" name="sex" id="sex-f" value="f"><label for="sex-f">Female</label></div></div>
+  </div>
+  <label class="chk" id="pregRow" style="margin-top:6px"><input type="checkbox" id="preg"> Pregnant</label>
+ </fieldset>
+
+ <fieldset><legend>Your numbers</legend>
+  <div class="row">
+   <div class="fld"><label for="rest">Resting</label><span class="iu"><input id="rest" type="number" inputmode="numeric" min="30" max="150"><i>bpm</i></span><small class="err" id="e-rest"></small></div>
+   <div class="fld"><label for="peak">Peak in exercise</label><span class="iu"><input id="peak" type="number" inputmode="numeric" min="80" max="230"><i>bpm</i></span><small class="err" id="e-peak"></small></div>
+  </div>
+  <div class="fld"><span class="lab">How hard was it?</span><div class="seg"><input type="radio" name="effort" id="ef-max" value="max"><label for="ef-max">All-out</label><input type="radio" name="effort" id="ef-vig" value="vig"><label for="ef-vig">Hard</label><input type="radio" name="effort" id="ef-mod" value="mod"><label for="ef-mod">Moderate</label></div>
+  <p class="hint" id="effHint"></p></div>
+ </fieldset>
+
+ <fieldset><legend>Recovery after stopping</legend>
+  <div class="fld" style="margin-top:4px"><span class="lab">What did you do after stopping?</span><div class="seg"><input type="radio" name="method" id="me-walk" value="walk"><label for="me-walk">Walked slowly</label><input type="radio" name="method" id="me-stop" value="stop"><label for="me-stop">Stood or sat</label><input type="radio" name="method" id="me-lie" value="lie"><label for="me-lie">Lay down</label></div></div>
+  <p class="lab" style="margin:12px 0 0">Heart rate at each minute <span class="mute" style="font-weight:400">(fill any)</span></p>
+  <div class="rec" id="recIn">
+   <div class="fld" id="w1"><label for="hr1">1 min</label><span class="iu"><input id="hr1" type="number" inputmode="numeric"></span></div>
+   <div class="fld" id="w2"><label for="hr2">2 min</label><span class="iu"><input id="hr2" type="number" inputmode="numeric"></span></div>
+   <div class="fld" id="w3"><label for="hr3">3 min</label><span class="iu"><input id="hr3" type="number" inputmode="numeric"></span></div>
+   <div class="fld" id="w4"><label for="hr4">4 min</label><span class="iu"><input id="hr4" type="number" inputmode="numeric"></span></div>
+   <div class="fld" id="w5"><label for="hr5">5 min</label><span class="iu"><input id="hr5" type="number" inputmode="numeric"></span></div>
+  </div>
+  <small class="err" id="e-rec"></small>
+  <div class="timer"><button class="btn pri" type="button" id="tbtn">Start recovery timer</button><span class="clock" id="tclock">0:00</span><span class="hint" id="tmsg" style="margin:0">Start it the moment you stop.</span></div>
+ </fieldset>
+
+ <fieldset><legend>Health factors</legend>
+  <div class="fld" style="margin-top:4px"><span class="lab">Heart rate medicines</span><div class="seg"><input type="radio" name="meds" id="md-none" value="none"><label for="md-none">None</label><input type="radio" name="meds" id="md-bb" value="bb"><label for="md-bb">Beta blocker</label><input type="radio" name="meds" id="md-oth" value="other"><label for="md-oth">Other rate-slowing</label></div><p class="hint">Other: verapamil, diltiazem, digoxin, ivabradine, amiodarone.</p></div>
+  <div class="fld"><span class="lab">Heart rhythm</span><div class="seg"><input type="radio" name="rhythm" id="rh-reg" value="reg"><label for="rh-reg">Regular</label><input type="radio" name="rhythm" id="rh-af" value="af"><label for="rh-af">Atrial fibrillation</label><input type="radio" name="rhythm" id="rh-pm" value="pacer"><label for="rh-pm">Pacemaker</label></div></div>
+  <div class="fld"><span class="lab">Measured with</span><div class="seg"><input type="radio" name="device" id="dv-strap" value="strap"><label for="dv-strap">Chest strap or ECG</label><input type="radio" name="device" id="dv-watch" value="watch"><label for="dv-watch">Wrist watch</label><input type="radio" name="device" id="dv-pulse" value="pulse"><label for="dv-pulse">Pulse count</label></div></div>
+ </fieldset>
+
+ <fieldset><legend>Any of these?</legend>
+  <label class="chk"><input type="checkbox" id="s1"> Chest pain, pressure or tightness</label>
+  <label class="chk"><input type="checkbox" id="s2"> Fainting or near-fainting</label>
+  <label class="chk"><input type="checkbox" id="s3"> Severe breathlessness</label>
+  <label class="chk"><input type="checkbox" id="s4"> Palpitations with dizziness</label>
+  <label class="chk"><input type="checkbox" id="s5"> Dizziness or unusual tiredness at rest</label>
+ </fieldset>
+ <div class="acts" style="margin:0"><button class="btn" type="button" id="reset">Reset to example</button><button class="btn" type="button" id="clear">Clear all</button></div>
+</form>
+</div></main>
+
+<style>
+.sec{border-top:1px solid var(--line)}
+.two{display:grid;gap:clamp(20px,3vw,44px);grid-template-columns:minmax(0,1fr)}
+@media(min-width:820px){.two{grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:start}}
+.lead{font-size:17px;max-width:62ch}
+.why{border-top:1px solid var(--line);margin-top:4px}
+.why>summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:600}
+.why>summary::after{content:"+";font:400 22px/1 Inter,sans-serif;color:var(--mute)}
+.why[open]>summary::after{content:"−"}
+.why>div{padding:0 0 12px;max-width:66ch}
+.why ul,.why ol{margin:0;padding-left:20px}.why li{margin-bottom:6px}
+.scale{position:relative;padding:44px 0 30px}
+.sbar{display:flex;height:22px;border-radius:6px;overflow:hidden}
+.sbar i{display:block;height:100%;background:color-mix(in srgb,var(--c) 30%,var(--bg))}
+.ptr{position:absolute;top:0;transform:translateX(-50%);display:grid;justify-items:center;transition:left .35s ease}
+.ptr b{font:600 20px Literata,Georgia,serif;white-space:nowrap}
+.ptr::after{content:"";width:2px;height:34px;background:var(--ink);margin-top:-2px}
+.ticks{position:relative;height:18px;margin-top:6px}
+.ticks span{position:absolute;transform:translateX(-50%);font-size:13px;color:var(--mute)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute);margin-top:6px}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;background:color-mix(in srgb,var(--c) 30%,var(--bg));border:1px solid var(--c)}
+</style>
+<section class="band sec" id="resting"><div class="wrap two">
+ <div>
+  <h2>Resting heart rate</h2>
+  <p class="lead" id="restTxt"></p>
+  <details class="why"><summary>Why it matters</summary><div><p>Each 10 extra beats a minute at rest adds about 9% to the risk of death from any cause and 8% to heart deaths. Risk climbs steadily from 45 bpm upward with no safe threshold (Zhang 2016: 46 studies, 1.25 million people).</p><p>A low rate usually means a strong heart and good vagal tone. Below 50 matters only with symptoms or on rate-slowing drugs. Below 40 while awake needs a check-up.</p></div></details>
+  <details class="why"><summary>How to measure it</summary><div><ol><li>Sit quietly for 5 minutes, ideally soon after waking.</li><li>No caffeine, smoking or exercise for 30 minutes before.</li><li>Count for a full 60 seconds. Take 2 or 3 readings and average them.</li><li>If the pulse feels irregular, don't grade it; see a doctor.</li></ol></div></details>
+ </div>
+ <div><div class="scale" id="restScale"></div><div class="legend"><span class="s-good">Good</span><span class="s-avg">Normal</span><span class="s-watch">Watch</span><span class="s-warn">See a doctor</span></div><p class="hint" style="margin-top:8px">Bands: NHANES 1999–2008 (49,114 people), revised normal range 50–90; ACC/AHA 2018 bradycardia guideline.</p></div>
+</div></section>
+
+<style>
+.fx{display:grid;gap:2px}
+.fr{position:relative;display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 3.4em;gap:10px;align-items:center;min-height:46px;padding:4px 8px;border-radius:9px;cursor:pointer}
+.fr input{position:absolute;opacity:0;width:1px;height:1px}
+.fr:hover{background:var(--panel)}
+.fr.sel{background:var(--panel);box-shadow:inset 3px 0 0 var(--red)}
+.fr:has(input:focus-visible){outline:2px solid var(--blue)}
+.fr:has(input:checked) .fn b::after{content:" ✓";color:var(--red)}
+.fn b{font-weight:600;font-size:15px;display:block;line-height:1.25}.fn small{font-size:13px;color:var(--mute);white-space:nowrap}
+.tr{position:relative;height:22px}
+.tr::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--line)}
+.dt{position:absolute;top:50%;width:12px;height:12px;border-radius:50%;background:var(--ink);transform:translate(-50%,-50%);transition:left .35s ease}
+.rg{position:absolute;top:50%;height:10px;transform:translateY(-50%);border-radius:5px;background:color-mix(in srgb,var(--red) 22%,transparent);display:none}
+.fr.sel .rg{display:block}.fr.sel .dt{background:var(--red)}
+.pk .dt{background:var(--blue);border-radius:2px;transform:translate(-50%,-50%) rotate(45deg)}
+.fv{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.ax{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 3.4em;gap:10px;padding:0 8px}
+.ax .tk{position:relative;height:18px}.ax .tk span{position:absolute;transform:translateX(-50%);font-size:13px;color:var(--mute)}
+.ci{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0 6px}
+.ci div{border-top:1px solid var(--line);padding-top:8px}
+.ci b{display:block;font:600 26px Literata,Georgia,serif;font-variant-numeric:tabular-nums}
+.ci small{font-size:13px;color:var(--mute)}
+@media(max-width:600px){.fr,.ax{grid-template-columns:minmax(0,7.6em) minmax(0,1fr) 3em;gap:8px}}
+</style>
+<section class="band sec" id="maxhr"><div class="wrap two">
+ <div>
+  <h2>Maximum heart rate</h2>
+  <p class="lead" id="maxTxt"></p>
+  <div class="ci" id="ciBox"></div>
+  <p class="hint" id="ciNote"></p>
+  <details class="why"><summary>Why it matters</summary><div><p>Max heart rate falls with age whatever your fitness. Every formula gives the average for your age; a single person can be 10 to 12 bpm off, and 18 on beta blockers. A peak measured in an all-out test beats any formula, so this page uses it for zones when you pick All-out.</p><p>The chronotropic index shows how much of the expected rise you used: (peak − rest) ÷ (predicted − rest). Below 0.80, or 0.62 or less on beta blockers, predicts higher risk of death (Gulati 2010; Khan 2005). It means something only after an all-out effort.</p></div></details>
+  <details class="why"><summary>About the formulas</summary><div><ul><li><b>Tanaka 2001:</b> 351 studies, 18,712 healthy adults. Default.</li><li><b>Gellish 2007:</b> 908 tests over 25 years in 132 adults.</li><li><b>Gulati 2010:</b> 5,437 women aged 35+. Default for women.</li><li><b>Sydó 2014:</b> 19,013 Mayo Clinic patients aged 40–89.</li><li><b>Nes 2013:</b> 3,320 Norwegians, error 10.8 bpm. Reads high.</li><li><b>Fox 1971:</b> 220 − age. Not from formal data; low in older adults.</li><li><b>Brawner 2004:</b> heart patients on beta blockers, error 18 bpm. Auto-selected with rate-slowing medicines.</li></ul></div></details>
+ </div>
+ <div><p class="lab" style="margin:0 0 6px">Tap a formula to use it</p><div class="fx" id="fx" role="radiogroup" aria-label="Max heart rate formula"></div><div class="ax"><span></span><div class="tk" id="fxTicks"></div><span></span></div></div>
+</div></section>
+
+<style>
+.rrow{border-top:1px solid var(--line)}
+.rrow>summary{display:grid;grid-template-columns:4.2em 3.6em minmax(0,1fr) auto;gap:10px;align-items:center;min-height:56px;padding:6px 0}
+.rrow>summary:hover{background:var(--panel)}
+.rm{font-weight:600}.rv{font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+.rd{display:flex;align-items:center;gap:10px}
+.rd b{font:600 22px Literata,Georgia,serif;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:2.6em}
+.pbar{flex:1;height:8px;border-radius:4px;background:var(--line);overflow:hidden;max-width:220px}
+.pbar i{display:block;height:100%;background:var(--c)}
+.rs{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.tag{font-size:13px;color:var(--mute);white-space:nowrap}
+.rrow>div{padding:2px 0 14px;max-width:70ch}
+.rrow.empty>summary{color:var(--mute)}
+.note{font-size:15px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--c) 10%,var(--bg));border:1px solid color-mix(in srgb,var(--c) 35%,transparent);margin:10px 0 0}
+@media(max-width:600px){.rrow>summary{grid-template-columns:3.6em minmax(0,1fr) auto;row-gap:2px}.rv{grid-column:1;grid-row:2;font-size:13px}.rd{grid-column:2;grid-row:1/3}.rs{grid-column:3;grid-row:1/3}.pbar{display:none}}
+</style>
+<section class="band sec" id="recovery"><div class="wrap two">
+ <div>
+  <h2>Heart rate recovery</h2>
+  <p class="lead">How fast your rate falls after you stop. The 1 and 2 minute values carry the strongest evidence and are the only ones that can raise a warning.</p>
+  <div id="recNotes"></div>
+  <details class="why"><summary>Why it matters</summary><div><p>In the first minute the vagus nerve brakes the heart. A slow early fall signals weak vagal tone, and in large cohorts it roughly doubled the risk of death (Cole 1999; Watanabe 2001). The 2 minute value predicted death best (Shetler 2001; Gorelik 2006).</p><p>The cutoff depends on what you did after stopping. Lying down gives a bigger fall than walking, so each method has its own line. Effort matters too: a light effort gives a small fall that means little.</p></div></details>
+ </div>
+ <div><div id="recRows"></div><p class="hint" style="margin-top:8px">Tap a row for its cutoff and source. Bar: share of the rise from rest to peak already recovered.</p></div>
+</div></section>
+
+<style>
+.zseg{max-width:420px;margin:4px 0 14px}
+.zr{display:grid;grid-template-columns:minmax(0,11em) 6.6em minmax(0,1fr);gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.zr .zn{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-weight:600}
+.zr .zn i{width:14px;height:14px;border-radius:4px;flex:none;border:1px solid var(--edge)}
+.zr .zb{font:600 18px Literata,Georgia,serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.zr .zd{font-size:14px;color:var(--mute)}
+.zr.here{background:color-mix(in srgb,var(--red) 7%,transparent)}
+.zr.here .zn::after{content:"your peak";font-size:12px;font-weight:600;color:var(--red);border:1px solid var(--red);border-radius:99px;padding:0 7px;margin-left:4px;white-space:nowrap}
+@media(max-width:600px){.zr{grid-template-columns:minmax(0,1fr) auto}.zr .zd{grid-column:1/-1}}
+</style>
+<section class="band sec" id="zones"><div class="wrap two">
+ <div>
+  <h2>Exercise zones</h2>
+  <p class="lead" id="zTxt"></p>
+  <div class="seg zseg"><input type="radio" name="zm" form="f" id="zm-karv" value="karv"><label for="zm-karv">Heart rate reserve</label><input type="radio" name="zm" form="f" id="zm-pct" value="pct"><label for="zm-pct">% of max</label></div>
+  <details class="why"><summary>Why it matters</summary><div><p>The heart rate reserve method (Karvonen) uses your resting rate as well as your max, so it fits a person better than % of max. Bands follow the ACSM position stand (Garber 2011).</p><p>HIIT work bouts usually reach vigorous to near-maximal, with light recovery in between. Older adults should build up from light and moderate. On rate-slowing drugs, steer by effort: moderate feels like 12 to 13 out of 20, and you can talk but not sing.</p><p>The popular 5-zone watch model (50–100% of max in steps of 10) is a coaching habit, not a clinical standard.</p></div></details>
+ </div>
+ <div id="zRows"></div>
+</div></section>
+
+<style>
+.flags{display:grid;gap:clamp(16px,3vw,32px);grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+.flags h3{font-size:17px;margin:0 0 8px}
+.flags ul{list-style:none;margin:0;padding:0}
+.flags li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line);color:var(--mute)}
+.flags li::before{content:"";flex:none;width:12px;height:12px;border-radius:50%;margin-top:6px;border:2px solid var(--edge)}
+.flags li.on{color:var(--ink);font-weight:600}
+.flags li.on::before{background:var(--red);border-color:var(--red)}
+</style>
+<section class="band sec" id="flags"><div class="wrap">
+ <h2>When to see a doctor</h2>
+ <p class="lead mute" style="margin-bottom:16px">Filled dots are triggered by your entries.</p>
+ <div class="flags">
+  <div><h3 style="color:var(--red)">Get help now</h3><ul><li id="u1">Chest pain, pressure or tightness</li><li id="u2">Fainting or near-fainting</li><li id="u3">Severe breathlessness</li><li id="u4">Palpitations with dizziness</li><li id="u5">Resting rate above 120, or below 40 with symptoms</li></ul></div>
+  <div><h3>Book a visit: at rest</h3><ul><li id="r1">Resting rate above 100 on repeat readings</li><li id="r2">Below 50 with symptoms, or below 40 while awake</li><li id="r3">Irregular pulse</li></ul></div>
+  <div><h3>Book a visit: after exercise</h3><ul><li id="x1">1 minute fall at or below the cutoff for your method</li><li id="x2">2 minute fall below 22 bpm</li><li id="x3">Low chronotropic index after an all-out effort</li><li id="x4">Heart rate rising again during recovery</li></ul></div>
+ </div>
+</div></section>
+
+<section class="band sec"><div class="wrap two">
+ <div><h2>Limits</h2><p class="mute">Estimates for general education, not a diagnosis. Age formulas can be wrong by 10 to 20 bpm for one person. Cutoffs come from mostly male US and European stress-test patients; no Indian norms exist. Results do not apply in pregnancy, irregular rhythm or with a pacemaker, or on rate-slowing medicines unless selected above. Wrist watches can be off by 8 to 9 bpm during recovery. Stop and seek help for chest pain, faintness, severe breathlessness or palpitations.</p></div>
+ <div><details class="why" style="border-top:0"><summary>Sources</summary><div><ul>
+  <li>Tanaka H et al. Age-predicted maximal heart rate revisited. <a href="https://www.jacc.org/doi/10.1016/S0735-1097(00)01054-8">JACC 2001</a></li>
+  <li>Gellish RL et al. Longitudinal modeling of age and max HR. <a href="https://journals.lww.com/acsm-msse/Fulltext/2007/05000/Longitudinal_Modeling_of_the_Relationship_between.11.aspx">Med Sci Sports Exerc 2007</a></li>
+  <li>Gulati M et al. Heart rate response to exercise testing in women. <a href="https://www.ahajournals.org/doi/10.1161/circulationaha.110.940577">Circulation 2010</a></li>
+  <li>Sydó N et al. Exercise heart rate and age in men vs women. Mayo Clin Proc 2014</li>
+  <li>Nes BM et al. Age-predicted max HR in healthy subjects (HUNT). Scand J Med Sci Sports 2013</li>
+  <li>Brawner CA et al. Max HR on beta blockers. Am Heart J 2004</li>
+  <li>Khan MN, Pothier CE, Lauer MS. Chronotropic incompetence on beta blockers. Am J Cardiol 2005</li>
+  <li>Zhang D, Shen X, Qi X. Resting heart rate and mortality. <a href="https://www.cmaj.ca/content/188/3/E53">CMAJ 2016</a></li>
+  <li>Ostchega Y et al. Resting pulse rate reference data. NCHS Report 41, 2011</li>
+  <li>Kusumoto FM et al. ACC/AHA/HRS bradycardia guideline. <a href="https://www.jacc.org/doi/10.1016/j.jacc.2018.10.044">JACC 2019</a></li>
+  <li>Cole CR et al. HRR as a predictor of mortality. <a href="https://www.nejm.org/doi/full/10.1056/NEJM199910283411804">NEJM 1999</a></li>
+  <li>Cole CR et al. HRR after submaximal exercise. <a href="https://pubmed.ncbi.nlm.nih.gov/10744592/">Ann Intern Med 2000</a></li>
+  <li>Nishime EO et al. HRR and treadmill score. JAMA 2000</li>
+  <li>Watanabe J et al. HRR and mortality, supine recovery. Circulation 2001</li>
+  <li>Shetler K et al. HRR validation and 2 minute cutoff. <a href="https://www.jacc.org/doi/10.1016/S0735-1097(01)01652-7">JACC 2001</a></li>
+  <li>Gorelik DD et al. HRR time points compared. Clin Cardiol 2006</li>
+  <li>Gayda M et al. 3 minute HRR in coronary disease. Can J Cardiol 2012</li>
+  <li>Cheng YJ et al. 5 minute HRR in men with diabetes. Diabetes Care 2003</li>
+  <li>Garber CE et al. ACSM position stand on exercise quantity and quality. Med Sci Sports Exerc 2011</li>
+ </ul></div></details></div>
+</div></section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const fm=$('f');
+const F={
+ tanaka:{n:'Tanaka',y:2001,eq:'208 − 0.7 × age',f:a=>208-0.7*a,se:11},
+ gellish:{n:'Gellish',y:2007,eq:'207 − 0.7 × age',f:a=>207-0.7*a,se:11},
+ gulati:{n:'Gulati',y:2010,eq:'206 − 0.88 × age',f:a=>206-0.88*a,se:11,sex:'f'},
+ sydom:{n:'Sydó, men',y:2014,eq:'220 − 0.95 × age',f:a=>220-0.95*a,se:11,sex:'m',rng:[40,89]},
+ sydof:{n:'Sydó, women',y:2014,eq:'210 − 0.79 × age',f:a=>210-0.79*a,se:11,sex:'f',rng:[40,89]},
+ nes:{n:'Nes',y:2013,eq:'211 − 0.64 × age',f:a=>211-0.64*a,se:11},
+ fox:{n:'Fox',y:1971,eq:'220 − age',f:a=>220-a,se:12},
+ brawner:{n:'Brawner',y:2004,eq:'164 − 0.7 × age',f:a=>164-0.7*a,se:18,rng:[40,80]}
+};
+const KEYS=Object.keys(F);
+const fits=(k,sx)=>!F[k].sex||F[k].sex===sx;
+const DEF={age:62,sex:'m',preg:false,rest:70,peak:136,effort:'vig',method:'stop',hr1:null,hr2:85,hr3:null,hr4:null,hr5:null,meds:'none',rhythm:'reg',device:'watch',s1:false,s2:false,s3:false,s4:false,s5:false,formula:'auto',zm:'karv'};
+const NUMS=['age','rest','peak','hr1','hr2','hr3','hr4','hr5'],CHKS=['preg','s1','s2','s3','s4','s5'],RADS=['sex','effort','method','meds','rhythm','device','formula','zm'];
+const ZN=[{n:'Very light',k:'below 30%',p:'below 57%',rpe:'below 9',talk:'Can sing'},{n:'Light',k:'30–39%',p:'57–63%',rpe:'9–11',talk:'Easy talking'},{n:'Moderate',k:'40–59%',p:'64–76%',rpe:'12–13',talk:'Can talk, not sing'},{n:'Vigorous',k:'60–89%',p:'77–95%',rpe:'14–17',talk:'Only a few words'},{n:'Near-maximal',k:'90% and up',p:'96% and up',rpe:'18 and up',talk:'Cannot talk'}];
+const ZK=[0,.30,.40,.60,.90,1],ZP=[0,.57,.64,.77,.96,1];
+
+function hrrGrade(n,d,m){
+ if(n===1){
+  const c=m==='walk'?12:18,g=m==='walk'?18:23;
+  const src=m==='walk'?'Cole 1999 (NEJM, 2,428 patients, upright walking cool-down): a fall of 12 or less doubled the risk of death.':m==='lie'?'Watanabe 2001 (Circulation, 5,438 patients, lay down at once): a fall of 18 or less doubled the risk of death.':'No study tested standing or sitting still. The stricter lying-down cutoff of 18 (Watanabe 2001) is used so a slow recovery is not missed.';
+  const rule=`Warning at ${c} or less. Good at ${g} or more.`;
+  if(d<=c)return{st:'warn',l:'Slow',rule,src,ev:'Strong evidence'};
+  if(d>=g)return{st:'good',l:'Good',rule,src,ev:'Strong evidence'};
+  return{st:'avg',l:'Fair',rule,src,ev:'Strong evidence'};
+ }
+ if(n===2){
+  const rule='Warning below 22. Good at 42 or more.',src='Shetler 2001 (JACC, 2,193 men, supine): a fall under 22 at 2 minutes predicted death and held up on beta blockers. The 42 anchor is from healthy adults (Cole 2000).';
+  if(d<22)return{st:'warn',l:'Slow',rule,src,ev:'Strong evidence'};
+  if(d>=42)return{st:'good',l:'Good',rule,src,ev:'Strong evidence'};
+  return{st:'avg',l:'Fair',rule,src,ev:'Strong evidence'};
+ }
+ if(n===3){
+  const rule='Below 46 was linked with higher risk.',src='Gayda 2012 (4,097 patients with stable coronary disease, passive recovery). One study only.';
+  return d<46?{st:'watch',l:'Below cutoff',rule,src,ev:'Limited evidence'}:{st:'good',l:'Good',rule,src,ev:'Limited evidence'};
+ }
+ if(n===4)return{st:'info',l:'Value only',rule:'No published cutoff for 4 minutes.',src:'Shown for your own tracking.',ev:'No cutoff'};
+ const rule='Lowest quarter was below 55; top quarter above 75.',src='Cheng 2003 (Diabetes Care, 2,333 men with diabetes). One study only.';
+ if(d<55)return{st:'watch',l:'Low',rule,src,ev:'Limited evidence'};
+ if(d>75)return{st:'good',l:'Good',rule,src,ev:'Limited evidence'};
+ return{st:'avg',l:'Fair',rule,src,ev:'Limited evidence'};
+}
+
+function restGrade(v,anySym,drug){
+ if(v>120)return{st:'urgent',l:'Very high',t:'Above 120 at rest. Get medical care promptly.'};
+ if(v>100)return{st:'warn',l:'High',t:'Above 100 at rest is tachycardia. See a doctor, sooner if you have symptoms.'};
+ if(v>=90)return{st:'watch',l:'High normal',t:'Above the revised normal range of 50 to 90. Recheck when fully rested.'};
+ if(v>=80)return{st:'watch',l:'Upper normal',t:'Normal, but risk is higher than at lower rates. Fitness, anaemia, thyroid, caffeine and stress can push it up.'};
+ if(v>=70)return{st:'avg',l:'Average',t:'Normal. Every 10 bpm lower is linked with lower long-term risk.'};
+ if(v>=50)return{st:'good',l:'Good',t:'Low normal, often a sign of good fitness.'};
+ if(v>=40)return(anySym||drug)?{st:'warn',l:'Low',t:'Below 50 with symptoms or on rate-slowing medicines. See a doctor.'}:{st:'avg',l:'Low',t:'Can be normal in fit people. See a doctor if you get dizziness, fainting, breathlessness or tiredness.'};
+ if(anySym)return{st:'urgent',l:'Very low',t:'Below 40 with symptoms. Get medical care promptly.'};
+ return{st:'warn',l:'Very low',t:'Below 40 while awake needs a medical review, unless you are a trained endurance athlete with a known low rate.'};
+}
+
+function compute(s){
+ const E={},R={s,E,flags:new Set(),notes:[]};
+ const rng=(k,lo,hi)=>{const v=s[k];if(v==null)return;if(!(v>=lo&&v<=hi))E[k]=`Enter ${lo} to ${hi}`};
+ if(s.age==null)E.age='Enter your age';else rng('age',18,100);
+ rng('rest',30,150);rng('peak',80,230);
+ if(s.peak!=null&&s.rest!=null&&!E.peak&&!E.rest&&s.peak<=s.rest)E.peak='Must be above resting';
+ for(let n=1;n<=5;n++){const k='hr'+n,v=s[k];if(v==null)continue;if(!(v>=30&&v<=230))E[k]='30 to 230';else if(s.peak!=null&&!E.peak&&v>s.peak)E[k]='Above peak'}
+ const ageOk=!E.age,restOk=s.rest!=null&&!E.rest,peakOk=s.peak!=null&&!E.peak;
+ Object.assign(R,{ageOk,restOk,peakOk});
+ const drug=s.meds!=='none';
+ const preg=s.preg&&s.sex==='f';
+ const ng=s.rhythm==='af'?'Atrial fibrillation makes the rate irregular, so no cutoff applies.':s.rhythm==='pacer'?'A pacemaker sets the rate, so no cutoff applies.':'';
+ R.ng=ng;R.drug=drug;
+ const urgSym=s.s1||s.s2||s.s3||s.s4,anySym=urgSym||s.s5;
+ if(s.s1)R.flags.add('u1');if(s.s2)R.flags.add('u2');if(s.s3)R.flags.add('u3');if(s.s4)R.flags.add('u4');
+ if(s.rhythm==='af')R.flags.add('r3');
+ if(!ageOk)return R;
+ let key=s.formula;
+ if(key==='auto'||!F[key]||!fits(key,s.sex))key=drug?'brawner':s.sex==='f'?'gulati':'tanaka';
+ R.key=key;R.auto=s.formula==='auto'||!F[s.formula]||!fits(s.formula,s.sex);
+ R.pred=F[key].f(s.age);R.se=F[key].se;
+ R.all=KEYS.filter(k=>fits(k,s.sex)).map(k=>({k,v:F[k].f(s.age)}));
+ if(s.age>89)R.notes.push('Your age is beyond the range the formulas were built on.');
+ const rg=F[key].rng;if(rg&&(s.age<rg[0]||s.age>rg[1]))R.notes.push(`${F[key].n} was built on ages ${rg[0]} to ${rg[1]}.`);
+ if(drug&&s.meds==='other')R.notes.push('No formula exists for other rate-slowing medicines; Brawner (beta blockers) is the closest guide. Steer by effort instead.');
+ // resting
+ if(restOk){
+  if(ng)R.restG={st:'na',l:'Not graded',t:ng};
+  else if(preg)R.restG={st:'na',l:'Not graded',t:'Resting rate normally rises in pregnancy, so adult cutoffs don\'t apply.'};
+  else{
+   R.restG=restGrade(s.rest,anySym,drug);
+   if(s.rest>120||(s.rest<40&&anySym))R.flags.add('u5');
+   if(s.rest>100)R.flags.add('r1');
+   if(s.rest<40||(s.rest<50&&anySym))R.flags.add('r2');
+  }
+ }
+ // peak and chronotropic response
+ if(peakOk){
+  R.pct=s.peak/R.pred*100;
+  if(s.peak>R.pred+25)R.notes.push('Your peak is more than 25 bpm above predicted. Check the reading.');
+  if(restOk&&R.pred>s.rest){
+   R.ci=(s.peak-s.rest)/(R.pred-s.rest);
+   const cut=drug?0.62:0.80;R.ciCut=cut;
+   if(ng)R.ciG={st:'na',l:'Not graded',t:ng};
+   else if(s.effort!=='max')R.ciG={st:'na',l:'Not graded',t:'The chronotropic index means something only after an all-out effort, to exhaustion.'};
+   else{
+    const bad=drug?R.ci<=0.62:R.ci<0.80;
+    R.ciG=bad?{st:'warn',l:'Low rise',t:`Index ${R.ci.toFixed(2)} is ${drug?'at or below 0.62':'below 0.80'}: the heart did not speed up as much as expected.`}:{st:'good',l:'Normal rise',t:`Index ${R.ci.toFixed(2)} is ${drug?'above 0.62':'0.80 or more'}.`};
+    if(bad)R.flags.add('x3');
+    R.pctLow=R.pct<85;
+   }
+  }
+ }
+ // recovery
+ R.rec=[];let prev=null,prevN=0;
+ for(let n=1;n<=5;n++){
+  const v=s['hr'+n];
+  if(v==null||E['hr'+n]||!peakOk){R.rec.push({n,v:null});continue}
+  const d=s.peak-v,pr=restOk?Math.max(0,Math.min(100,Math.round(d/(s.peak-s.rest)*100))):null;
+  let g=hrrGrade(n,d,s.method);
+  if(ng)g={...g,st:'na',l:'Not graded'};
+  else if(s.effort==='mod')g={...g,st:'na',l:'Not graded'};
+  if(g.st==='warn'){R.flags.add(n===1?'x1':'x2')}
+  R.rec.push({n,v,d,pr,g});
+  if(prev!=null&&v-prev>5){R.flags.add('x4');R.notes.push(`Heart rate rose from ${prev} at ${prevN} min to ${v} at ${n} min. If the readings are right, see a doctor.`)}
+  if(restOk&&v<s.rest-10)R.notes.push(`${n} min reading is more than 10 below your resting rate. Check the entry.`);
+  prev=v;prevN=n;
+ }
+ const got=R.rec.filter(r=>r.v!=null);
+ R.recKey=got.find(r=>r.n===2)||got.find(r=>r.n===1)||got[0]||null;
+ // zones
+ R.zOff=drug?'You are on a rate-slowing medicine, so heart rate targets are unreliable.':ng?ng:preg?'In pregnancy, steer by effort and the talk test rather than heart rate.':'';
+ R.maxUsed=s.effort==='max'&&peakOk?s.peak:R.pred;R.maxSrc=s.effort==='max'&&peakOk?'your measured all-out peak':`${F[key].n} predicted max`;
+ R.zm=s.zm==='pct'||!restOk?'pct':'karv';
+ const P=R.zm==='karv'?ZK:ZP,base=R.zm==='karv'?s.rest:0;
+ R.zb=P.map(p=>base+p*(R.maxUsed-base));
+ R.zones=ZN.map((z,i)=>{const lo=i===0?(R.zm==='karv'?Math.round(s.rest):null):Math.round(R.zb[i]);const hi=i===4?Math.round(R.maxUsed):Math.round(R.zb[i+1])-1;return{...z,lo,hi}});
+ if(peakOk){R.peakZone=R.zones.findIndex((z,i)=>s.peak<(i===4?Infinity:R.zb[i+1]));}
+ // verdict
+ const sts=[R.restG,R.ciG,...R.rec.map(r=>r.g)].filter(Boolean).map(g=>g.st);
+ const urg=['u1','u2','u3','u4','u5'].some(k=>R.flags.has(k));
+ const soon=[...R.flags].filter(k=>!k.startsWith('u')).length;
+ if(urg)R.v={st:'urgent',chip:'Get help now',t:'A warning symptom or a danger-range resting rate. Stop exercising and get medical help.'};
+ else if(soon)R.v={st:'warn',chip:'See a doctor',t:`${soon} finding${soon>1?'s need':' needs'} a doctor's look. Details below.`};
+ else if(sts.includes('watch'))R.v={st:'watch',chip:'Mostly fine',t:'Nothing alarming, but some values are worth watching.'};
+ else if(sts.some(x=>x==='good'||x==='avg'))R.v={st:'good',chip:'Looks healthy',t:'Everything graded sits in a healthy range.'};
+ else R.v={st:'na',chip:'Not graded',t:'Add resting, peak and recovery values to grade them.'};
+ return R;
+}
+
+const fmtZ=z=>z.lo==null?`below ${z.hi+1}`:`${z.lo}–${z.hi}`;
+const r0=x=>Math.round(x);
+const chip=(g)=>`<span class="chip s-${g.st}">${g.l}</span>`;
+
+function read(){const s={};for(const k of NUMS){const v=$(k).value.trim();s[k]=v===''?null:Number(v)}for(const k of CHKS)s[k]=$(k).checked;for(const k of RADS){const v=fm.elements[k]?.value;s[k]=v||DEF[k]}return s}
+function fill(s){for(const k of NUMS)$(k).value=s[k]==null?'':s[k];for(const k of CHKS)$(k).checked=!!s[k];for(const k of RADS){const el=[...document.querySelectorAll(`input[name="${k}"]`)].find(i=>i.value===s[k]);if(el)el.checked=true}}
+
+// formula rows
+$('fx').innerHTML=[`<label class="fr" id="fr-auto"><input type="radio" name="formula" form="f" value="auto"><span class="fn"><b>Auto</b><small>best fit for you</small></span><span class="tr"></span><span class="fv num" id="fv-auto"></span></label>`,...KEYS.map(k=>`<label class="fr" id="fr-${k}"><input type="radio" name="formula" form="f" value="${k}"><span class="fn"><b>${F[k].n}</b><small>${F[k].eq}</small></span><span class="tr"><i class="rg" id="rg-${k}"></i><i class="dt" id="dt-${k}"></i></span><span class="fv num" id="fv-${k}"></span></label>`),`<div class="fr pk" id="fr-peak" style="cursor:default"><span class="fn"><b>Your peak</b><small id="pkLab">measured</small></span><span class="tr"><i class="dt" id="dt-peak"></i></span><span class="fv num" id="fv-peak"></span></div>`].join('');
+
+function render(R){
+ const s=R.s;
+ for(const k of ['age','rest','peak']){const e=$('e-'+k);e.textContent=R.E[k]||'';$(k).setAttribute('aria-invalid',R.E[k]?'true':'false')}
+ const recE=[1,2,3,4,5].filter(n=>R.E['hr'+n]).map(n=>`${n} min: ${R.E['hr'+n]}`);$('e-rec').textContent=recE.join('. ');
+ for(let n=1;n<=5;n++)$('hr'+n).setAttribute('aria-invalid',R.E['hr'+n]?'true':'false');
+ $('pregRow').style.display=s.sex==='f'?'flex':'none';
+ $('vchip').className='chip s-'+(R.v?R.v.st:'na');$('vchip').textContent=R.v?R.v.chip:'Enter numbers';$('vtext').textContent=R.v?R.v.t:'Add your age to begin.';
+ for(const li of document.querySelectorAll('.flags li'))li.classList.toggle('on',R.flags.has(li.id));
+ if(!R.ageOk){for(const id of ['sum','bar','restScale','ciBox','recNotes','recRows','zRows'])$(id).innerHTML='';for(const id of ['ciNote','effHint'])$(id).textContent='';for(const id of ['restTxt','maxTxt','zTxt'])$(id).textContent='Enter your age above to see this.';draw();return}
+ const pr=r0(R.pred);
+ $('effHint').textContent=R.peakOk?`Your peak is ${r0(R.pct)}% of predicted max. All-out: you could not go on. Hard: breathless, a few words. Moderate: you could talk.`:'All-out: you could not go on. Hard: breathless, a few words. Moderate: you could talk.';
+ // summary
+ const rk=R.recKey,rg=R.restG;
+ const items=[];
+ items.push(`<div><b>Resting</b><span class="big">${R.restOk?s.rest:'–'}</span><small>bpm</small>${rg?chip(rg):''}</div>`);
+ const meas=s.effort==='max'&&R.peakOk;
+ items.push(`<div><b>Max heart rate</b><span class="big">${r0(R.maxUsed)}</span><small>${meas?`${F[R.key].n} predicts ${pr}`:`${F[R.key].n}, ±${R.se} bpm`}</small><span class="chip s-info">${meas?'Measured':'Predicted'}</span></div>`);
+ items.push(`<div><b>Recovery</b><span class="big">${rk?'−'+rk.d:'–'}</span><small>${rk?`at ${rk.n} min`:'add a minute value'}</small>${rk?chip(rk.g):''}</div>`);
+ items.push(`<div><b>Peak</b><span class="big">${R.peakOk?s.peak:'–'}</span><small>${R.peakOk?r0(R.pct)+'% of predicted':'bpm'}</small>${R.ciG&&R.ciG.st!=='na'?chip(R.ciG):R.peakOk&&R.peakZone>=0&&!R.zOff?`<span class="chip s-info">${ZN[R.peakZone].n}</span>`:''}</div>`);
+ $('sum').innerHTML=items.join('');
+ $('bar').innerHTML=`<span class="chip s-${R.v.st}">${R.v.chip}</span><span class="num">Rest ${R.restOk?s.rest:'–'}</span><span class="num">Max ${r0(R.maxUsed)}</span><span class="num">${rk?`${rk.n} min −${rk.d}`:'Recovery –'}</span>`;
+ // resting
+ if(R.restOk){$('restTxt').innerHTML=`${chip(rg)} ${rg.t}`;}else $('restTxt').textContent='Enter your resting rate to grade it.';
+ const SB=[[30,40,'warn'],[40,50,'avg'],[50,70,'good'],[70,80,'avg'],[80,100,'watch'],[100,120,'warn'],[120,130,'urgent']];
+ const pos=v=>(Math.max(30,Math.min(130,v))-30);
+ $('restScale').innerHTML=(R.restOk?`<div class="ptr" style="left:${pos(s.rest)}%"><b>${s.rest}</b></div>`:'')+`<div class="sbar">${SB.map(b=>`<i class="s-${b[2]}" style="width:${b[1]-b[0]}%"></i>`).join('')}</div><div class="ticks">${[40,50,60,70,80,90,100,110,120].map(t=>`<span style="left:${t-30}%">${t}</span>`).join('')}</div>`;
+ // max
+ $('maxTxt').innerHTML=`${F[R.key].n} gives <b class="num">${pr} bpm</b>, likely between <span class="num">${pr-R.se} and ${pr+R.se}</span>.${R.auto?` Picked for you${R.drug?' because of your medicine':s.sex==='f'?' as the women’s formula':''}.`:''}`+(R.notes.filter(n=>/formula|built on|beyond|rate-slowing/.test(n)).map(n=>` <span class="mute">${n}</span>`).join(''));
+ const vals=R.all.map(a=>a.v).concat(R.peakOk?[s.peak]:[]);
+ const lo=Math.floor((Math.min(...vals,R.pred-R.se)-6)/10)*10,hi=Math.ceil((Math.max(...vals,R.pred+R.se)+6)/10)*10;
+ const P=v=>((v-lo)/(hi-lo)*100).toFixed(2)+'%';
+ for(const k of KEYS){const row=$('fr-'+k),ok=fits(k,s.sex);row.style.display=ok?'':'none';if(!ok)continue;const v=F[k].f(s.age);$('dt-'+k).style.left=P(v);$('fv-'+k).textContent=r0(v);row.classList.toggle('sel',k===R.key);const g=$('rg-'+k);g.style.left=P(v-F[k].se);g.style.width=((2*F[k].se)/(hi-lo)*100).toFixed(2)+'%'}
+ $('fv-auto').textContent=F[R.key].n.split(',')[0];
+ $('fr-peak').style.display=R.peakOk?'':'none';if(R.peakOk){$('dt-peak').style.left=P(s.peak);$('fv-peak').textContent=s.peak;$('pkLab').textContent=s.effort==='max'?'all-out test':'this session'}
+ const tk=[];for(let t=lo;t<=hi;t+=10)tk.push(t);$('fxTicks').innerHTML=tk.filter((t,i)=>tk.length<8||i%2===0).map(t=>`<span style="left:${P(t)}">${t}</span>`).join('');
+ $('ciBox').innerHTML=R.peakOk&&R.ci!=null?`<div><b>${R.ci.toFixed(2)}</b><small>Chronotropic index</small><br>${chip(R.ciG)}</div><div><b>${r0(R.pct)}%</b><small>of predicted max reached</small><br>${R.ciG.st==='na'?'<span class="chip s-na">Not graded</span>':R.pctLow?'<span class="chip s-watch">Below 85%</span>':'<span class="chip s-good">85% or more</span>'}</div>`:'';
+ $('ciNote').textContent=R.ciG?R.ciG.t+(R.ciG.st!=='na'&&R.pctLow&&R.ciG.st==='good'?' Reaching under 85% of predicted is a weaker sign; it did not predict death in women (Gulati 2010).':''):'';
+ // recovery
+ const recN=[];
+ if(R.ng)recN.push(['na',R.ng]);
+ else if(s.effort==='mod')recN.push(['na','Moderate effort: the cutoffs come from all-out tests, so recovery is shown but not graded.']);
+ else if(s.effort==='vig')recN.push(['avg','Hard but not all-out effort: a field test. A slow fall may partly reflect a lower peak; a good fall is still reassuring.']);
+ if(s.device==='watch')recN.push(['watch','Wrist watches can be off by 8 to 9 bpm during recovery, close to the gap between normal and slow. A chest strap is better.']);
+ if(s.meds==='bb')recN.push(['avg','The 2 minute cutoff held up in people on beta blockers (Shetler 2001).']);
+ for(const n of R.notes.filter(n=>/rose|resting rate\. Check|above predicted/.test(n)))recN.push(['warn',n]);
+ $('recNotes').innerHTML=recN.map(([c,t])=>`<p class="note s-${c}">${t}</p>`).join('');
+ $('recRows').innerHTML=R.rec.map(r=>r.v==null?`<details class="rrow empty"><summary><span class="rm">${r.n} min</span><span class="rv">–</span><span class="rd">${R.peakOk?'Not entered':'Enter peak first'}</span><span></span></summary><div><p class="mute">${hrrGrade(r.n,0,s.method).rule}</p></div></details>`:`<details class="rrow s-${r.g.st}"><summary><span class="rm">${r.n} min</span><span class="rv">${r.v} bpm</span><span class="rd"><b>−${r.d}</b>${r.pr!=null?`<span class="pbar"><i style="width:${r.pr}%"></i></span><span class="tag">${r.pr}%</span>`:''}</span><span class="rs">${chip(r.g)}<span class="tag">${r.g.ev}</span></span></summary><div><p><b>${r.g.rule}</b></p><p class="mute">${r.g.src}</p>${r.pr!=null?`<p class="mute">You recovered ${r.pr}% of the rise from rest to peak. No cutoff exists for this percentage.</p>`:''}</div></details>`).join('');
+ // zones
+ $('zTxt').innerHTML=R.zOff?`${R.zOff} Use the effort scale (6 to 20) and the talk test below.`:`From resting <span class="num">${R.restOk?s.rest:'–'}</span> and ${R.maxSrc} <span class="num">${r0(R.maxUsed)}</span>, using ${R.zm==='karv'?'heart rate reserve':'% of max'}.${!R.restOk&&s.zm==='karv'?' Add a resting rate to use heart rate reserve.':''}`;
+ $('zRows').innerHTML=ZN.map((z,i)=>{const zz=R.zones[i];return `<div class="zr${!R.zOff&&R.peakZone===i?' here':''}"><span class="zn"><i style="background:var(--z${i})"></i>${z.n}</span><span class="zb">${R.zOff?'RPE '+z.rpe:fmtZ(zz)}</span><span class="zd">${R.zOff?z.talk:`${R.zm==='karv'?z.k+' of reserve':z.p+' of max'} · RPE ${z.rpe} · ${z.talk}`}</span></div>`}).join('');
+ draw();
+}
+
+// chart
+const svg=$('chart'),fig=$('fig');let CUR=null;
+function draw(){
+ const R=CUR;if(!R){svg.innerHTML='';return}
+ const W=fig.clientWidth,H=fig.clientHeight;if(!W||!H)return;
+ const s=R.s,sm=W<520;
+ if(!R.ageOk){svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle">Enter your age to begin</text>`;return}
+ const m={l:40,r:sm?58:100,t:20,b:34},pw=W-m.l-m.r,ph=H-m.t-m.b;
+ const rec=R.rec.filter(r=>r.v!=null);
+ const lows=[R.restOk?s.rest:null,...rec.map(r=>r.v)].filter(v=>v!=null);
+ let lo=Math.floor(((lows.length?Math.min(...lows):R.pred*0.55)-12)/10)*10;
+ let hi=Math.ceil((Math.max(R.peakOk?s.peak:0,R.pred+R.se,R.maxUsed)+4)/10)*10;
+ if(hi-lo<60)lo=hi-60;
+ const y=v=>m.t+ph*(hi-v)/(hi-lo),x=i=>m.l+18+i*(pw-36)/6,cl=v=>Math.max(lo,Math.min(hi,v));
+ let o='';
+ if(!R.zOff){const nm=sm?['V. light','Light','Mod.','Vig.','Max']:ZN.map(z=>z.n);
+  for(let i=0;i<5;i++){const a=cl(i===0&&R.zm==='pct'?lo:R.zb[i]),b=cl(R.zb[i+1]);if(b<=a)continue;const ya=y(b),yb=y(a);o+=`<rect x="${m.l}" y="${ya}" width="${pw}" height="${yb-ya}" style="fill:var(--z${i})"/>`;if(yb-ya>=15)o+=`<text x="${m.l+pw+6}" y="${(ya+yb)/2+4}">${nm[i]}</text>`}}
+ for(let t=Math.ceil(lo/20)*20;t<=hi;t+=20)o+=`<line x1="${m.l}" x2="${m.l+pw}" y1="${y(t)}" y2="${y(t)}" style="stroke:var(--line)"/><text x="${m.l-6}" y="${y(t)+4}" text-anchor="end">${t}</text>`;
+ const yp=y(R.pred);
+ o+=`<rect x="${m.l}" y="${y(cl(R.pred+R.se))}" width="${pw}" height="${y(cl(R.pred-R.se))-y(cl(R.pred+R.se))}" style="fill:var(--red);opacity:.08"/><line x1="${m.l}" x2="${m.l+pw}" y1="${yp}" y2="${yp}" style="stroke:var(--red);stroke-dasharray:6 5;stroke-width:1.5"/>`;
+ o+=`<text x="${m.l+pw-6}" y="${yp-y(R.pred+R.se)>16?yp-6:yp+16}" text-anchor="end" style="fill:var(--red)">${sm?'Pred.':'Predicted max'} ${r0(R.pred)}</text>`;
+ const XL=sm?['Rest','Peak','1','2','3','4','5']:['Rest','Peak','1 min','2 min','3 min','4 min','5 min'];
+ XL.forEach((t,i)=>o+=`<text x="${x(i)}" y="${H-12}" text-anchor="middle">${t}</text>`);
+ if(R.peakOk&&!R.ng&&s.effort!=='mod'){const c1=s.method==='walk'?12:18;[[2,c1],[3,22]].forEach(([i,c])=>{const yt=y(cl(s.peak-c));o+=`<line x1="${x(i)-13}" x2="${x(i)+13}" y1="${yt}" y2="${yt}" style="stroke:var(--red);stroke-width:2.5;stroke-linecap:round"/>`})}
+ if(R.restOk&&R.peakOk)o+=`<line x1="${x(0)}" y1="${y(s.rest)}" x2="${x(1)}" y2="${y(s.peak)}" style="stroke:var(--mute);stroke-width:1.5;stroke-dasharray:3 4"/>`;
+ if(R.peakOk&&rec.length){let d=`M${x(1)},${y(s.peak)}`;rec.forEach(r=>d+=` L${x(r.n+1)},${y(r.v)}`);o+=`<path d="${d}" style="fill:none;stroke:var(--ink);stroke-width:2.5;stroke-linejoin:round"/>`}
+ if(R.restOk)o+=`<circle cx="${x(0)}" cy="${y(s.rest)}" r="6" style="fill:var(--blue);stroke:var(--bg);stroke-width:2"/><text x="${x(0)}" y="${y(s.rest)-12}" text-anchor="middle" style="fill:var(--ink);font-weight:600">${s.rest}</text>`;
+ if(R.peakOk)o+=`<circle cx="${x(1)}" cy="${y(s.peak)}" r="7" style="fill:var(--red);stroke:var(--bg);stroke-width:2"/><text x="${x(1)}" y="${y(s.peak)-13}" text-anchor="middle" style="fill:var(--ink);font-weight:600">${s.peak}</text>`;
+ rec.forEach(r=>{const cx=x(r.n+1),cy=y(r.v),below=cy+24<H-m.b+6;o+=`<circle class="s-${r.g.st}" cx="${cx}" cy="${cy}" r="6" style="fill:var(--c);stroke:var(--bg);stroke-width:2"/><text class="s-${r.g.st}" x="${cx}" y="${below?cy+22:cy-12}" text-anchor="middle" style="fill:var(--c);font-weight:600">−${r.d}</text>`});
+ if(!R.peakOk)o+=`<text x="${m.l+pw/2}" y="${m.t+ph/2}" text-anchor="middle" style="fill:var(--ink)">Enter your peak heart rate</text>`;
+ svg.innerHTML=o;
+}
+const ro=new ResizeObserver(draw);ro.observe(fig);
+
+const KEY='hr-check-v1';
+function save(s){try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}}
+function load(){try{const t=localStorage.getItem(KEY);return t?{...DEF,...JSON.parse(t)}:null}catch(e){return null}}
+function update(){const s=read();CUR=compute(s);render(CUR);save(s)}
+document.addEventListener('input',e=>{if(e.target.closest('#f')||e.target.form===fm)update()});
+document.addEventListener('change',e=>{if(e.target.form===fm||e.target.closest('#f'))update()});
+$('reset').onclick=()=>{fill(DEF);update()};
+$('clear').onclick=()=>{fill({...DEF,age:null,rest:null,peak:null,hr2:null});update()};
+$('copy').onclick=async()=>{const R=CUR;if(!R||!R.ageOk)return;const s=R.s,L=[`Heart rate check: ${R.v.chip}`,`Resting ${R.restOk?s.rest+' bpm ('+R.restG.l+')':'not entered'}`,`Predicted max ${r0(R.pred)} bpm (${F[R.key].n}, ±${R.se})`,R.peakOk?`Peak ${s.peak} bpm, ${r0(R.pct)}% of predicted`:'',...R.rec.filter(r=>r.v!=null).map(r=>`${r.n} min: ${r.v} bpm, fall ${r.d} (${r.g.l})`)].filter(Boolean).join('\n');try{await navigator.clipboard.writeText(L);$('copied').textContent='Copied'}catch(e){$('copied').textContent='Copy not allowed here'}setTimeout(()=>$('copied').textContent='',2500)};
+// recovery timer
+let tid=null,t0=0;
+function stopT(){clearInterval(tid);tid=null;$('tbtn').textContent='Start recovery timer';for(let n=1;n<=5;n++)$('w'+n).classList.remove('due')}
+function tick(){const t=(Date.now()-t0)/1000,mm=Math.floor(t/60),ss=Math.floor(t%60);$('tclock').textContent=`${mm}:${String(ss).padStart(2,'0')}`;for(let n=1;n<=5;n++)$('w'+n).classList.toggle('due',n===mm);$('tmsg').textContent=mm>=1&&mm<=5?`Enter your ${mm} min reading now.`:'Count from when you stopped.';if(t>=330){stopT();$('tmsg').textContent='Done. All five minutes covered.'}}
+$('tbtn').onclick=()=>{if(tid){stopT();return}t0=Date.now();tid=setInterval(tick,250);tick();$('tbtn').textContent='Stop timer'};
+window.__hr={compute,hrrGrade,restGrade,F,DEF};
+fill(load()||DEF);update();
+}
+</script>
+</body>
+</html>
